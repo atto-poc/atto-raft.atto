@@ -69,3 +69,10 @@ jobs:
           cat "$RUNNER_TEMP/actual"
           printf '%s\n' unsat sat unsat unsat sat > "$RUNNER_TEMP/expected"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Verify term transition invariants
+        run: |
+          set -euo pipefail
+          z3 formal/term-transition.smt2 > "$RUNNER_TEMP/term.actual"
+          cat "$RUNNER_TEMP/term.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat > "$RUNNER_TEMP/term.expected"
+          diff -u "$RUNNER_TEMP/term.expected" "$RUNNER_TEMP/term.actual"
