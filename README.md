@@ -39,3 +39,27 @@ Keep state in explicit owners; use typed operations and bounded queues, with det
 
 Suggested layout: `src/` domain and adapters; `tests/` reference fixtures; `formal/` models; `bench/` workloads; `docs/` evidence. See [Atto specification](https://github.com/atto-lang/atto-spec) and [POC conformance](https://github.com/atto-poc/atto-poc-conformance).
 <!-- /atto-poc-roadmap-v1 -->
+
+<!-- atto-poc-implementation-v2 -->
+## Detailed implementation design (proposed)
+
+### Components and ownership
+Term/vote store, log, node actor, election clock, replication driver. Define typed operations and explicit error outcomes; state mutation belongs to a single identified owner.
+
+### Algorithm and milestones
+Start with three deterministic in-process nodes and majority vote. Persist term/vote and entries before corresponding replies; commit current-term entries only after majority replication; apply in log order. Add snapshot and transport later.
+
+### Executable acceptance workload
+Elect leader, append 100 entries, isolate it, elect replacement, reconcile divergent suffix and restart all nodes from persisted state.
+
+### Formal obligations
+Check election safety, log matching, leader completeness and state machine safety over bounded partitions and crashes; do not claim liveness without timing assumptions. Document model bounds, assumptions and counterexamples; distinguish model evidence from implementation evidence.
+
+### Benchmark
+Election time, commit latency and log replication bytes. Record workload, source/compiler SHAs, runner, raw measurements and allocation/peak-memory data.
+
+### Delivery gates
+- Deterministic Atto fixture, independent oracle and negative tests.
+- Real guest integration, bounded resource tests and failure injection.
+- Formal checks and separate applicable backend qualification; AOT and zero-guest-GC require measured evidence. Host-only and zero-step CI do not certify guest execution.
+<!-- /atto-poc-implementation-v2 -->
