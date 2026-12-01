@@ -8,7 +8,7 @@ Run three nodes, interrupt the leader and verify committed entries survive.
 
 ## Status
 
-This repository currently documents the proposed scope.
+This branch introduces a bounded fixed-term election foundation. It is not a complete Raft implementation.
 
 <!-- atto-poc-roadmap-v1 -->
 ## Implementation roadmap
@@ -63,3 +63,10 @@ Election time, commit latency and log replication bytes. Record workload, source
 - Real guest integration, bounded resource tests and failure injection.
 - Formal checks and separate applicable backend qualification; AOT and zero-guest-GC require measured evidence. Host-only and zero-step CI do not certify guest execution.
 <!-- /atto-poc-implementation-v2 -->
+
+
+## Executable election foundation (first milestone)
+
+The Atto package enumerates all 64 assignments of three voters (abstention or one of three candidates), and 20 single-voter grant transitions, including invalid candidate and repeated-request cases. It checks that at most one candidate reaches a majority in one term and that an already cast vote cannot change. Run `atto-java --check` then `atto-java` using the pinned Java compiler; expected stdout is `PASS raft-election`. The hosted workflow builds the actual compiler and runs the package. `z3 formal/election.smt2` must return UNSAT, SAT, UNSAT, UNSAT, SAT: election safety, quorum non-vacuity, vote preservation, grant idempotence and a negative control without single-vote exclusivity.
+
+The model assumes one fixed term, three fixed voters, and serialized grants. It does not establish persistent votes across restart, term monotonicity, election liveness, log matching, committed-prefix preservation or actual distributed consensus. Implement those milestones next; do not treat the host solver as guest execution or the fixed-term model as full Raft. No execution claim until exact-head CI is checked.
