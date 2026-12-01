@@ -1,0 +1,66 @@
+// Three fixed voters, one fixed term. No persistence or network claim.
+pub fnc grant(int current, int candidate): int {
+  if candidate < 1 || candidate > 3; do return current; fi
+  if current != 0; do return current; fi
+  return candidate;
+}
+pub fnc count_votes(int a, int b, int c, int candidate): int {
+  if candidate < 1 || candidate > 3; do return 0; fi
+  let int total = 0;
+  if a == candidate; do total = total + 1; fi
+  if b == candidate; do total = total + 1; fi
+  if c == candidate; do total = total + 1; fi
+  return total;
+}
+fnc check(bool condition, String scenario): void {
+  if !condition; do rt fail(scenario); fi
+}
+fnc exercise(): void {
+  let int a = 0;
+  let int cases = 0;
+  while a < 4; do
+    let int b = 0;
+    while b < 4; do
+      let int c = 0;
+      while c < 4; do
+        let int winners = 0;
+        let int candidate = 1;
+        while candidate <= 3; do
+          if count_votes(a,b,c,candidate) >= 2; do winners = winners + 1; fi
+          candidate = candidate + 1;
+        done
+        check(winners <= 1, "election safety");
+        cases = cases + 1;
+        c = c + 1;
+      done
+      b = b + 1;
+    done
+    a = a + 1;
+  done
+  check(cases == 64, "complete assignment enumeration");
+  let int current = 0;
+  let int transitions = 0;
+  while current < 4; do
+    let int candidate = 0;
+    while candidate < 5; do
+      val next = grant(current,candidate);
+      if current != 0 || candidate == 0 || candidate == 4; do
+        check(next == current, "no double vote or invalid grant");
+      else
+        check(next == candidate, "first valid vote granted");
+      fi
+      check(grant(next,candidate) == next, "retry idempotent");
+      transitions = transitions + 1;
+      candidate = candidate + 1;
+    done
+    current = current + 1;
+  done
+  check(transitions == 20, "complete grant enumeration");
+  check(count_votes(1,1,2,1) == 2, "quorum");
+  check(count_votes(0,1,2,1) == 1, "no quorum");
+  check(count_votes(0,0,0,0) == 0, "invalid candidate cannot win");
+}
+pub fnc main(): void {
+  exercise();
+  stdio.stdout.println("PASS raft-election");
+}
