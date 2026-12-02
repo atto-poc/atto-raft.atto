@@ -107,8 +107,70 @@ fnc exercise_terms(): void {
   check(cases == 300, "term transition coverage");
 }
 
+// Fixed-capacity follower, one entry per request, no leader transport.
+// The previous index/term must match, and committed entries are immutable.
+define class FollowerLog as
+  let mut Array<int> terms = [0,0,0];
+  let mut Array<int> values = [0,0,0];
+  let mut int length = 0;
+  let mut int committed = 0;
+  pub append(mut self FollowerLog)(int previous, int previousTerm, int entryTerm, int value): int {
+    if previous < 0 || previous > self.length || previous >= 3 || entryTerm <= 0; do return -1; fi
+    if previous == 0; do
+      if previousTerm != 0; do return -1; fi
+    else
+      if self.terms.get(previous - 1) != previousTerm; do return -1; fi
+    fi
+    if entryTerm < previousTerm; do return -1; fi
+    if previous < self.length; do
+      if self.terms.get(previous) == entryTerm; do
+        if self.values.get(previous) == value; do return 0; fi
+        return -1;
+      fi
+      if previous < self.committed; do return -1; fi
+    fi
+    self.terms.set(previous,entryTerm);
+    self.values.set(previous,value);
+    self.length = previous + 1;
+    return 1;
+  }
+  pub advance(mut self FollowerLog)(int leaderCommit): bool {
+    if leaderCommit < 0; do return false; fi
+    let int target = leaderCommit;
+    if target > self.length; do target = self.length; fi
+    if target > self.committed; do self.committed = target; fi
+    return true;
+  }
+  pub fnc size(): int { return self.length; }
+  pub fnc commit_index(): int { return self.committed; }
+  pub fnc term_at(int i): int { return self.terms.get(i); }
+  pub fnc value_at(int i): int { return self.values.get(i); }
+end
+fnc exercise_log(): void {
+  let mut FollowerLog log = new FollowerLog();
+  check(log.append(0,0,1,10) == 1, "first entry");
+  check(log.append(1,1,1,20) == 1, "second entry");
+  check(log.append(2,1,2,30) == 1, "third entry");
+  check(log.advance(1), "commit first");
+  check(log.append(0,0,2,11) == -1, "committed conflict rejected");
+  check(log.append(1,9,3,22) == -1, "wrong previous term");
+  check(log.append(1,1,1,99) == -1, "same term different command rejected");
+  check(log.append(1,1,1,20) == 0 && log.size() == 3, "exact duplicate preserves suffix");
+  check(log.append(1,1,2,22) == 1 && log.size() == 2, "replace uncommitted suffix");
+  check(log.commit_index() == 1 && log.term_at(0) == 1 && log.value_at(0) == 10, "committed prefix preserved");
+  check(log.append(2,2,1,33) == -1, "decreasing entry term rejected");
+  check(log.append(3,2,3,33) == -1, "gap rejected");
+  check(log.append(2,2,3,33) == 1, "append after replacement");
+  check(log.append(3,3,3,44) == -1, "capacity bounded");
+  check(log.advance(9) && log.commit_index() == 3, "commit clamped to log");
+  check(log.advance(0) && log.commit_index() == 3, "commit monotonic");
+  check(!log.advance(-1), "negative commit rejected");
+  check(log.append(2,2,4,44) == -1 && log.value_at(2) == 33, "committed tail immutable");
+}
+
 pub fnc main(): void {
   exercise();
   exercise_terms();
+  exercise_log();
   stdio.stdout.println("PASS raft-election");
 }
