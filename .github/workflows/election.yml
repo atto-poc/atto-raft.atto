@@ -76,3 +76,10 @@ jobs:
           cat "$RUNNER_TEMP/term.actual"
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat > "$RUNNER_TEMP/term.expected"
           diff -u "$RUNNER_TEMP/term.expected" "$RUNNER_TEMP/term.actual"
+      - name: Verify follower log transition model
+        run: |
+          set -euo pipefail
+          z3 formal/follower-log.smt2 > "$RUNNER_TEMP/log.actual"
+          cat "$RUNNER_TEMP/log.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/log.expected"
+          diff -u "$RUNNER_TEMP/log.expected" "$RUNNER_TEMP/log.actual"
