@@ -1,0 +1,185 @@
+// Three fixed voters, one fixed term. No persistence or network claim.
+pub fnc grant(int current, int candidate): int {
+  if candidate < 1 || candidate > 3; do return current; fi
+  if current != 0; do return current; fi
+  return candidate;
+}
+pub fnc count_votes(int a, int b, int c, int candidate): int {
+  if candidate < 1 || candidate > 3; do return 0; fi
+  let int total = 0;
+  if a == candidate; do total = total + 1; fi
+  if b == candidate; do total = total + 1; fi
+  if c == candidate; do total = total + 1; fi
+  return total;
+}
+fnc check(bool condition, String scenario): void {
+  if !condition; do rt fail(scenario); fi
+}
+fnc exercise(): void {
+  let int a = 0;
+  let int cases = 0;
+  while a < 4; do
+    let int b = 0;
+    while b < 4; do
+      let int c = 0;
+      while c < 4; do
+        let int winners = 0;
+        let int candidate = 1;
+        while candidate <= 3; do
+          if count_votes(a,b,c,candidate) >= 2; do winners = winners + 1; fi
+          candidate = candidate + 1;
+        done
+        check(winners <= 1, "election safety");
+        cases = cases + 1;
+        c = c + 1;
+      done
+      b = b + 1;
+    done
+    a = a + 1;
+  done
+  check(cases == 64, "complete assignment enumeration");
+  let int current = 0;
+  let int transitions = 0;
+  while current < 4; do
+    let int candidate = 0;
+    while candidate < 5; do
+      val next = grant(current,candidate);
+      if current != 0 || candidate == 0 || candidate == 4; do
+        check(next == current, "no double vote or invalid grant");
+      else
+        check(next == candidate, "first valid vote granted");
+      fi
+      check(grant(next,candidate) == next, "retry idempotent");
+      transitions = transitions + 1;
+      candidate = candidate + 1;
+    done
+    current = current + 1;
+  done
+  check(transitions == 20, "complete grant enumeration");
+  check(count_votes(1,1,2,1) == 2, "quorum");
+  check(count_votes(0,1,2,1) == 1, "no quorum");
+  check(count_votes(0,0,0,0) == 0, "invalid candidate cannot win");
+}
+// Volatile term and vote transition; durable storage is a separate milestone.
+pub fnc next_term(int term, int incoming): int {
+  if incoming > term; do return incoming; fi
+  return term;
+}
+pub fnc next_vote(int term, int voted, int incoming, int candidate): int {
+  if incoming < term; do return voted; fi
+  if incoming > term; do return grant(0,candidate); fi
+  return grant(voted,candidate);
+}
+fnc exercise_terms(): void {
+  let int term = 1;
+  let int cases = 0;
+  while term <= 3; do
+    let int voted = 0;
+    while voted < 4; do
+      let int incoming = 0;
+      while incoming <= 4; do
+        let int candidate = 0;
+        while candidate <= 4; do
+          val t = next_term(term,incoming);
+          val v = next_vote(term,voted,incoming,candidate);
+          check(t >= term, "term monotonic");
+          if incoming < term; do
+            check(t == term && v == voted, "stale request fenced");
+          else
+            if incoming == term; do
+              check(t == term && v == grant(voted,candidate), "same-term grant");
+              if voted != 0; do check(v == voted, "same-term vote immutable"); fi
+            else
+              check(t == incoming && v == grant(0,candidate), "higher term resets vote");
+            fi
+          fi
+          check(next_term(t,incoming) == t && next_vote(t,v,incoming,candidate) == v, "request replay stable");
+          check(v >= 0 && v <= 3, "vote domain");
+          cases = cases + 1;
+          candidate = candidate + 1;
+        done
+        incoming = incoming + 1;
+      done
+      voted = voted + 1;
+    done
+    term = term + 1;
+  done
+  check(cases == 300, "term transition coverage");
+}
+
+// Fixed-capacity follower, one entry per request, no leader transport.
+// The previous index/term must match, and committed entries are immutable.
+define class FollowerLog as
+  let mut Array<int> terms = [0,0,0];
+  let mut Array<int> values = [0,0,0];
+  let mut int length = 0;
+  let mut int committed = 0;
+  pub append(mut self FollowerLog)(int previous, int previousTerm, int entryTerm, int value): int {
+    if previous < 0 || previous > self.length || previous >= 3 || entryTerm <= 0; do return -1; fi
+    if previous == 0; do
+      if previousTerm != 0; do return -1; fi
+    else
+      if self.terms.get(previous - 1) != previousTerm; do return -1; fi
+    fi
+    if entryTerm < previousTerm; do return -1; fi
+    if previous < self.length; do
+      if self.terms.get(previous) == entryTerm; do
+        if self.values.get(previous) == value; do return 0; fi
+        return -1;
+      fi
+      if previous < self.committed; do return -1; fi
+    fi
+    self.terms.set(previous,entryTerm);
+    self.values.set(previous,value);
+    self.length = previous + 1;
+    return 1;
+  }
+  // Caller supplies the last index proven matching in the current request.
+  pub advance(mut self FollowerLog)(int leaderCommit, int matched): bool {
+    if leaderCommit < 0 || matched < 0 || matched > self.length; do return false; fi
+    let int target = leaderCommit;
+    if target > matched; do target = matched; fi
+    if target > self.committed; do self.committed = target; fi
+    return true;
+  }
+  pub fnc size(): int { return self.length; }
+  pub fnc commit_index(): int { return self.committed; }
+  pub fnc term_at(int i): int {
+    if i < 0 || i >= self.length; do rt fail("invalid logical log index"); fi
+    return self.terms.get(i);
+  }
+  pub fnc value_at(int i): int {
+    if i < 0 || i >= self.length; do rt fail("invalid logical log index"); fi
+    return self.values.get(i);
+  }
+end
+fnc exercise_log(): void {
+  let mut FollowerLog log = new FollowerLog();
+  check(log.append(0,0,1,10) == 1, "first entry");
+  check(log.append(1,1,1,20) == 1, "second entry");
+  check(log.append(2,1,2,30) == 1, "third entry");
+  check(log.advance(1,1), "commit first");
+  check(log.append(0,0,2,11) == -1, "committed conflict rejected");
+  check(log.append(1,9,3,22) == -1, "wrong previous term");
+  check(log.append(1,1,1,99) == -1, "same term different command rejected");
+  check(log.append(1,1,1,20) == 0 && log.size() == 3, "exact duplicate preserves suffix");
+  check(log.append(1,1,2,22) == 1 && log.size() == 2, "replace uncommitted suffix");
+  check(log.commit_index() == 1 && log.term_at(0) == 1 && log.value_at(0) == 10, "committed prefix preserved");
+  check(log.append(2,2,1,33) == -1, "decreasing entry term rejected");
+  check(log.append(3,2,3,33) == -1, "gap rejected");
+  check(log.append(2,2,3,33) == 1, "append after replacement");
+  check(log.append(3,3,3,44) == -1, "capacity bounded");
+  check(log.advance(9,2) && log.commit_index() == 2, "commit clamped to matched prefix");
+  check(!log.advance(9,4), "invalid matched index rejected");
+  check(log.advance(9,3) && log.commit_index() == 3, "commit clamped to log");
+  check(log.advance(0,3) && log.commit_index() == 3, "commit monotonic");
+  check(!log.advance(-1,3), "negative commit rejected");
+  check(log.append(2,2,4,44) == -1 && log.value_at(2) == 33, "committed tail immutable");
+}
+
+pub fnc main(): void {
+  exercise();
+  exercise_terms();
+  exercise_log();
+  stdio.stdout.println("PASS raft-election");
+}

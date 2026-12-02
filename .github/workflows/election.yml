@@ -1,0 +1,85 @@
+name: Three node election guest and model
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  election:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPILER_SHA: 473606254a04518d94efcd1714814ce359619743
+      GUEST_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          path: guest
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch pinned compiler
+        run: |
+          set -euo pipefail
+          git init compiler
+          GIT_TERMINAL_PROMPT=0 git -C compiler fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$COMPILER_SHA"
+          git -C compiler checkout --detach FETCH_HEAD
+          test "$(git -C compiler rev-parse HEAD)" = "$COMPILER_SHA"
+          test "$(git -C guest rev-parse HEAD)" = "$GUEST_SHA"
+          git -C compiler rev-parse 'HEAD^{tree}'
+          git -C guest rev-parse 'HEAD^{tree}'
+      - name: Build pinned compiler
+        working-directory: compiler
+        run: mvn -B -q -DskipTests compile dependency:build-classpath -Dmdep.outputFile=target/atto-classpath
+      - name: Execute real Atto guest
+        run: |
+          set -euo pipefail
+          compiler_dir="$PWD/compiler"
+          cd guest
+          cp="$compiler_dir/target/classes:$(cat "$compiler_dir/target/atto-classpath")"
+          timeout 180 java --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -cp "$cp" dev.oreslang.launcher.OresMain --check
+          timeout 180 java --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -cp "$cp" dev.oreslang.launcher.OresMain > "$RUNNER_TEMP/actual"
+          printf '%s\n' 'PASS raft-election' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          sha256sum "$RUNNER_TEMP/actual"
+  formal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact head and install solver
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify model and negative controls
+        run: |
+          set -euo pipefail
+          z3 formal/election.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat sat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Verify term transition invariants
+        run: |
+          set -euo pipefail
+          z3 formal/term-transition.smt2 > "$RUNNER_TEMP/term.actual"
+          cat "$RUNNER_TEMP/term.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat > "$RUNNER_TEMP/term.expected"
+          diff -u "$RUNNER_TEMP/term.expected" "$RUNNER_TEMP/term.actual"
+      - name: Verify follower log transition model
+        run: |
+          set -euo pipefail
+          z3 formal/follower-log.smt2 > "$RUNNER_TEMP/log.actual"
+          cat "$RUNNER_TEMP/log.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/log.expected"
+          diff -u "$RUNNER_TEMP/log.expected" "$RUNNER_TEMP/log.actual"
