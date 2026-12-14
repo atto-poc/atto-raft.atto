@@ -1,0 +1,27 @@
+name: Distributed invariant SMT
+on:
+  pull_request:
+    paths:
+      - 'formal/distributed-safety.smt2'
+      - 'formal/DISTRIBUTED_SAFETY.md'
+      - '.github/workflows/distributed-smt.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head Z3 obligations and counterexample controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/distributed-safety.smt2 | tee "$RUNNER_TEMP/result"
+          diff -u <(printf '%s\n' unsat sat sat) "$RUNNER_TEMP/result"
