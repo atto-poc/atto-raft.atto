@@ -1,0 +1,25 @@
+name: Concrete bounded follower inductive proof
+on:
+  pull_request:
+    paths:
+      - 'formal/follower-induction.smt2'
+      - '.github/workflows/follower-induction.yml'
+permissions:
+  contents: read
+jobs:
+  smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 -version
+          z3 formal/follower-induction.smt2 | tee result.txt
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > expected.txt
+          diff -u expected.txt result.txt
