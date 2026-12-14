@@ -1,0 +1,53 @@
+name: Standalone distributed scalar parity
+on:
+  pull_request:
+    paths:
+      - 'parity/distributed-gate.atto'
+      - '.github/workflows/distributed-scalar.yml'
+permissions:
+  contents: read
+jobs:
+  scalar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: e76375c6708bf311962d42d8e002ab80480a3680
+            bin: attoc
+          - repo: atto-source.llvm
+            sha: 8855adea46ddf9e4e832d632b77d7f7b01b1a761
+            bin: atto-llvm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build pinned compiler and run scalar
+        env:
+          COMPILER: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          BIN: ${{ matrix.bin }}
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git init "$RUNNER_TEMP/compiler"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/compiler" fetch --depth=1 "https://github.com/atto-lang/$COMPILER.git" "$SHA"
+          git -C "$RUNNER_TEMP/compiler" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = "$SHA"
+          cargo build --manifest-path "$RUNNER_TEMP/compiler/Cargo.toml" --locked --release --bin "$BIN"
+          bin="$RUNNER_TEMP/compiler/target/release/$BIN"
+          if [[ "$BIN" == attoc ]]; then
+            "$bin" parity/distributed-gate.atto -o "$RUNNER_TEMP/gate.wasm"
+            node --input-type=module -e 'import fs from "node:fs";const {instance}=await WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{});if(instance.exports.main()!==42)process.exit(1)' "$RUNNER_TEMP/gate.wasm"
+          else
+            "$bin" parity/distributed-gate.atto --emit-llvm -o "$RUNNER_TEMP/gate.ll"
+            for opt in 0 2; do
+              clang -x ir -O"$opt" "$RUNNER_TEMP/gate.ll" -o "$RUNNER_TEMP/gate"
+              rc=0; "$RUNNER_TEMP/gate" || rc=$?
+              test "$rc" = 42
+            done
+          fi
