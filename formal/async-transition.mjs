@@ -39,12 +39,61 @@ const baseline=explore();
 assert.ok(!baseline.violation&&baseline.crashes>0&&baseline.deliveries>0&&baseline.leaders>0);
 const mutant=explore('forget-vote');
 assert.equal(mutant.violation,'two leaders in one term');
-// Response acceptance at a new term is a separate bounded rule, not part of
-// the above single-term state graph.
-const accept=(current,candidate,responseTerm,responseCandidate)=>current===responseTerm&&candidate===responseCandidate;
-let termChecks=0;
-for(const current of [1,2])for(const candidate of [0,1,2])for(const term of [1,2])for(const sender of [0,1,2]){
-  assert.equal(accept(current,candidate,term,sender),current===term&&candidate===sender);termChecks++;
+// An executable two-term delayed-reply schedule complements the single-term
+// exhaustive graph. This is a targeted schedule, not a two-term exhaustive graph.
+function replayTrace(order,mutation=false,crashBeforeDelivery=false){
+  const nodes=Array.from({length:3},()=>({term:0,vote:-1,role:'follower',online:true,acks:new Set()}));
+  const elected=new Map(),issued=new Set();
+  function start(c){
+    const n=nodes[c];assert.ok(n.online);n.term++;n.vote=c;n.role='candidate';n.acks=new Set([c]);
+  }
+  function request(c,v){
+    const candidate=nodes[c],n=nodes[v];assert.ok(candidate.online&&candidate.role==='candidate'&&n.online);
+    const term=candidate.term;
+    if(term<n.term)return null;
+    if(term>n.term){n.term=term;n.vote=-1;n.role='follower';n.acks.clear();}
+    if(n.vote!==-1&&n.vote!==c)return null;
+    n.vote=c;
+    const reply={candidate:c,voter:v,term};issued.add(JSON.stringify(reply));return reply;
+  }
+  function deliver(reply){
+    assert.ok(issued.has(JSON.stringify(reply)));
+    const n=nodes[reply.candidate];
+    if(!n.online||n.role!=='candidate'||!mutation&&reply.term!==n.term)return false;
+    n.acks.add(reply.voter);
+    if(n.acks.size>=2){
+      n.role='leader';
+      if(!elected.has(n.term))elected.set(n.term,new Set());
+      elected.get(n.term).add(reply.candidate);
+    }
+    return true;
+  }
+  start(0);
+  const old=request(0,1);assert.ok(old&&old.term===1);
+  // Old response is withheld. Candidate 0 retries in term 2, while
+  // candidate 2 also reaches term 2 and gets voter 1's new durable vote.
+  start(0);start(2);start(2);
+  const fresh=request(2,1);assert.ok(fresh&&fresh.term===2);
+  assert.equal(request(0,1),null);
+  if(crashBeforeDelivery){
+    const n=nodes[0];n.online=false;n.role='follower';n.acks.clear();
+    n.online=true;assert.equal(n.term,2);assert.equal(n.vote,0);
+  }
+  const accepted=[];
+  for(const action of order)accepted.push(deliver(action==='fresh'?fresh:old));
+  return {accepted,leaders:[...(elected.get(2)??[])].sort(),node0Votes:[...nodes[0].acks]};
 }
-assert.ok(!accept(2,0,1,0));
-console.log(JSON.stringify({baseline,mutant,termChecks,scope:'bounded asynchronous election only'}));
+const orders=[['old','old','fresh'],['old','fresh','old'],['fresh','old','old']];
+let termTraces=0;
+for(const order of orders)for(const crashed of [false,true]){
+  const safe=replayTrace(order,false,crashed);
+  assert.deepEqual(safe.leaders,[2]);
+  assert.equal(safe.accepted.filter(Boolean).length,1);
+  assert.ok(!safe.node0Votes.includes(1));
+  termTraces++;
+}
+for(const order of orders){
+  const bad=replayTrace(order,true);
+  assert.deepEqual(bad.leaders,[0,2],'stale reply mutation must violate election safety');
+}
+console.log(JSON.stringify({baseline,mutant,termTraces,staleReplyMutantTraces:orders.length,scope:'single-term exhaustive plus targeted two-term traces'}));
