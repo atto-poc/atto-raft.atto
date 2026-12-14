@@ -1,0 +1,22 @@
+name: Bounded distributed transition exploration
+on:
+  pull_request:
+    paths:
+      - 'formal/async-transition.mjs'
+      - 'formal/ASYNC_TRANSITION.md'
+      - '.github/workflows/async-transition.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node formal/async-transition.mjs
