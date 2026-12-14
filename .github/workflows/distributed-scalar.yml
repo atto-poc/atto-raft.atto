@@ -40,9 +40,15 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = "$SHA"
           cargo build --manifest-path "$RUNNER_TEMP/compiler/Cargo.toml" --locked --release --bin "$BIN"
           bin="$RUNNER_TEMP/compiler/target/release/$BIN"
+          printf '%s\n' 'pub fnc main(): int { return missing_symbol; }' > "$RUNNER_TEMP/negative.atto"
+          rc=0; "$bin" "$RUNNER_TEMP/negative.atto" -o "$RUNNER_TEMP/negative.out" >"$RUNNER_TEMP/negative.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/negative.log"
+          test "$rc" -ne 0 && test "$rc" -lt 126
+          grep -F E_UNBOUND "$RUNNER_TEMP/negative.log"
+          test ! -e "$RUNNER_TEMP/negative.out"
           if [[ "$BIN" == attoc ]]; then
             "$bin" parity/distributed-gate.atto -o "$RUNNER_TEMP/gate.wasm"
-            node --input-type=module -e 'import fs from "node:fs";const {instance}=await WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{});if(instance.exports.main()!==42)process.exit(1)' "$RUNNER_TEMP/gate.wasm"
+            node --input-type=module -e 'import fs from "node:fs";const {instance}=await WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{});if(String(instance.exports.main())!=="42"||String(instance.exports.panic_code.value)!=="0")process.exit(1)' "$RUNNER_TEMP/gate.wasm"
           else
             "$bin" parity/distributed-gate.atto --emit-llvm -o "$RUNNER_TEMP/gate.ll"
             for opt in 0 2; do
