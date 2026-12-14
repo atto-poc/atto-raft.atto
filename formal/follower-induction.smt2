@@ -1,0 +1,76 @@
+; Inductive single-step preservation for the fixed-three-entry follower.
+; Model logical prefixes, not the stale backing cells beyond length.
+(set-logic QF_AUFLIA)
+(declare-const len Int)
+(declare-const commit Int)
+(declare-const terms (Array Int Int))
+(declare-const values (Array Int Int))
+(declare-const prev Int)
+(declare-const pt Int)
+(declare-const et Int)
+(declare-const value Int)
+(declare-const k Int)
+(define-fun inv ((n Int)(c Int)(ts (Array Int Int))) Bool
+  (and (<= 0 c n 3)
+       (=> (> n 0) (> (select ts 0) 0))
+       (=> (> n 1) (<= (select ts 0) (select ts 1)))
+       (=> (> n 2) (<= (select ts 1) (select ts 2)))))
+(assert (inv len commit terms))
+(define-fun valid () Bool
+ (and (<= 0 prev len) (< prev 3) (> et 0) (>= et pt)
+      (ite (= prev 0) (= pt 0) (= pt (select terms (- prev 1))))))
+(define-fun overwrite () Bool
+ (and valid (or (= prev len)
+   (and (distinct (select terms prev) et) (>= prev commit)))))
+(define-fun duplicate () Bool
+ (and valid (< prev len) (= (select terms prev) et) (= (select values prev) value)))
+(define-fun nlen () Int (ite overwrite (+ prev 1) len))
+(define-fun nt () (Array Int Int) (ite overwrite (store terms prev et) terms))
+(define-fun nv () (Array Int Int) (ite overwrite (store values prev value) values))
+; Inductiveness for well-formed initial states.
+(push)
+(assert (not (inv nlen commit nt)))
+(check-sat)
+(pop)
+; No committed logical entry changes, including its value.
+(push)
+(assert (and (<= 0 k) (< k commit)))
+(assert (or (>= k nlen) (distinct (select nt k) (select terms k))
+                        (distinct (select nv k) (select values k))))
+(check-sat)
+(pop)
+; Duplicate delivery retains the complete logical suffix.
+(push)
+(assert duplicate)
+(assert (or (distinct nlen len) (distinct nt terms) (distinct nv values)))
+(check-sat)
+(pop)
+; Same-index same-term but different command must reject.
+(push)
+(assert (and valid (< prev len) (= (select terms prev) et) (distinct (select values prev) value)))
+(assert (or overwrite duplicate))
+(check-sat)
+(pop)
+; An accepted overwrite leaves all earlier cells unchanged.
+(push)
+(assert overwrite)
+(assert (and (<= 0 k) (< k prev)))
+(assert (or (distinct (select nt k) (select terms k)) (distinct (select nv k) (select values k))))
+(check-sat)
+(pop)
+; Negative control: remove committed-prefix guard.
+(push)
+(assert (and valid (< prev commit) (distinct (select terms prev) et)))
+(check-sat)
+(pop)
+; Negative control: remove term monotonicity constraint.
+(push)
+(assert (and (> len 0) (= prev len) (< prev 3) (> et 0) (= pt (select terms (- prev 1))) (< et pt)))
+(assert (not (inv (+ prev 1) commit (store terms prev et))))
+(check-sat)
+(pop)
+; Nonvacuity: valid replacement actually truncates an uncommitted suffix.
+(push)
+(assert (and overwrite (< (+ prev 1) len)))
+(check-sat)
+(pop)
