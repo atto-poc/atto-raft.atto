@@ -1,6 +1,6 @@
 // Bounded abstract host model, not a native Atto refinement proof.
 function verify(){
- const N=3, cap=2, maxTerm=3;
+ const N=3, cap=2, maxTerm=4;
  const initial={term:0,leader:-1,logs:[[],[],[]],committed:[]};
  const key=s=>JSON.stringify(s), clone=s=>JSON.parse(key(s)), eq=(a,b)=>key(a)===key(b);
  const assert=(v,m)=>{if(!v)throw Error(m)};
@@ -51,6 +51,7 @@ function verify(){
  }
  const result=explore();assert(!result.violation,"baseline violation");
  assert(explore(1).violation,"missing stale-election counterexample");
+ assert(explore(2).violation,"missing old-term majority-commit counterexample");
  // A current-term commitment with a majority survives election and catch-up.
  let s=next(initial).find(n=>n.leader===0);
  s=next(s).find(n=>n.logs[0].length===1);
