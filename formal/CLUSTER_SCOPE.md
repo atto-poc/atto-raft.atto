@@ -1,0 +1,3 @@
+# Bounded Raft cluster model
+
+Three voters, three terms, two entries per log; one leader per globally serialized election, one unique command per term. Elections abstract durable votes as a single majority decision, and message loss as omitted prefix deliveries. No crash persistence, overlapping elections, Byzantine behavior, arbitrary commands or liveness proof. The model checks log matching, leader completeness and immutable committed prefixes, with a stale-election mutation witness and a partition catch-up trace. The existing election SMT model covers vote uniqueness separately. Run `node formal/cluster.mjs`. This is host-model evidence only; native Atto integration remains open.
